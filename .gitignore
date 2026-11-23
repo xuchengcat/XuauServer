@@ -228,3 +228,9 @@ nodered/data/flows.json
 
 # Local Homepage configuration backups.
 /homepage/config/*.bak.*
+
+# Private migration snapshots and failed-service runtime state.
+/docker-compose.yml.bak.*
+/nginx_proxy_manager/data/database.sqlite.bak.*
+/nginx_proxy_manager/data/domain-migration-*.json
+/transmission/config-failed-*/

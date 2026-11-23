@@ -108,9 +108,12 @@ findmnt -T /mnt/camera1t/frigate
 仓库 Git 历史只能恢复已跟踪的文本配置，不能替代运行数据备份。完整备份工具：
 
 ```bash
-sudo /mnt/SDD128G/server-backup/backup.sh --check
-sudo /mnt/SDD128G/server-backup/backup.sh
+sudo /mnt/SDD128G/server-backup/backup.sh --profile system --check
+sudo /mnt/SDD128G/server-backup/backup.sh --profile system
+sudo /mnt/SDD128G/server-backup/backup.sh --profile media
 ```
+
+系统和 SDD128G 每周日 01:00 备份到 `/mnt/HDD6T/commonbkp/system/`，照片和微信每月 1 日 01:00 备份到 `commonbkp/media/`。两组各保留最近 3 份成功备份，共用互斥锁串行执行。详见 `server-backup/README.md`。
 
 特别需要一致性保护的数据包括：
 

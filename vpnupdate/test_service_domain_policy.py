@@ -10,7 +10,7 @@ class ServiceDomainPolicyTests(unittest.TestCase):
     def runtime(self):
         return {'rules': list(policy.RULES) + ['MATCH,PROXY'],
                 'hosts': {'*.xuchengcat.cn': '192.168.192.1'},
-                'dns': {'nameserver-policy': {'+.xuchengcat.cn': '127.0.0.1:53'},
+                'dns': {'nameserver-policy': {'+.xuchengcat.cn': '127.0.0.1:53', '+.xuccat.dpdns.org': '127.0.0.1:53'},
                         'fake-ip-filter-mode': 'whitelist',
                         'fake-ip-filter': ['+.openai.com']}}
 
@@ -20,6 +20,10 @@ class ServiceDomainPolicyTests(unittest.TestCase):
         self.assertEqual(merged[:2], policy.RULES)
         self.assertEqual(merged[2:], [rules[0], rules[2]])
         self.assertEqual(policy.merge_rules(merged), merged)
+
+    def test_retired_speedtest_rule_is_removed(self):
+        rules = ['DOMAIN-SUFFIX,speedtest.xuchengcat.cn,DIRECT', 'MATCH,PROXY']
+        self.assertEqual(policy.merge_rules(rules), policy.RULES + ['MATCH,PROXY'])
 
     def test_valid_policy_does_not_mutate_hosts_or_dns(self):
         runtime = self.runtime()
@@ -36,8 +40,8 @@ class ServiceDomainPolicyTests(unittest.TestCase):
                 policy.verify(runtime)
 
     def test_fake_ip_whitelist_conflicts_are_rejected(self):
-        for pattern in ['+.xuchengcat.cn', '+.speedtest.xuchengcat.cn', '*',
-                        '*.speedtest.xuchengcat.cn', 'jellyfin.speedtest.xuchengcat.cn']:
+        for pattern in ['+.xuchengcat.cn', '+.xuccat.dpdns.org', '*',
+                        '*.speedtest.xuccat.dpdns.org', 'jellyfin.speedtest.xuccat.dpdns.org']:
             runtime = self.runtime()
             runtime['dns']['fake-ip-filter'].append(pattern)
             with self.subTest(pattern=pattern), self.assertRaises(RuntimeError):

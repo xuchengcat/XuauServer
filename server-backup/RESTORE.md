@@ -4,11 +4,11 @@
 
 ## 1. 找到并验证备份集
 
-从 Ubuntu Live USB 启动，挂载 HDD6T，然后选择最新且包含 `COMPLETE` 的目录：
+从 Ubuntu Live USB 启动，挂载 HDD6T。系统恢复优先选择 system 组最新且包含 `COMPLETE` 的目录；照片和微信从 media 组独立选择所需日期，两组时间点可能不同。旧版根目录完整备份及手动 all 组仍可用。
 
 ```bash
-ls -ld /mnt/HDD6T/commonbkp/backupset-*/
-cd /mnt/HDD6T/commonbkp/backupset-主机名-日期-时间
+ls -ld /mnt/HDD6T/commonbkp/system/backupset-*/
+cd /mnt/HDD6T/commonbkp/system/backupset-主机名-日期-时间
 sha256sum -c SHA256SUMS
 gzip -t ./*.tgz
 ```
@@ -56,7 +56,7 @@ sudo tar --extract --gzip --preserve-permissions \
 
 `Sdd128bkp` 的历史名称容易误解：当前 `/mnt/SDD128G` 实际是根文件系统上的服务数据目录，不是挂载于 `/mnt/temp` 的 128G Btrfs SSD。
 
-照片和微信归档通常用于 HDD14T 数据恢复；仅主硬盘损坏时，不要无故覆盖仍然完好的 HDD14T 数据。
+照片和微信归档位于 `/mnt/HDD6T/commonbkp/media/backupset-*/`（旧备份可能在 commonbkp 根目录，手动全量备份位于 all）。独立验证其 SHA256SUMS 后再恢复。照片和微信归档通常用于 HDD14T 数据恢复；仅主硬盘损坏时，不要无故覆盖仍然完好的 HDD14T 数据。
 
 ## 4. 更新 fstab 和引导
 

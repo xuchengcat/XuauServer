@@ -16,6 +16,7 @@
   <LocalNetworkAddresses />
   <KnownProxies>
     <string>xuchengcat.cn</string>
+    <string>xuccat.dpdns.org</string>
   </KnownProxies>
   <IgnoreVirtualInterfaces>true</IgnoreVirtualInterfaces>
   <VirtualInterfaceNames>

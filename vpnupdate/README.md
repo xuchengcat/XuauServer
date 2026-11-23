@@ -227,13 +227,13 @@ Mihomo 探测发送 HEAD，该地址在验证时返回 302；不跟随重定向�
 本地 `.env` 含敏感数据，不应进入版本控制。
 
 
-## 家庭服务 speedtest 域名策略（2026-11-18）
+## 家庭服务域名策略（2026-11-20）
 
-对外域名为 `<服务名>.speedtest.xuchengcat.cn:444`。持久分流位于
+主页为 `xuccat.dpdns.org:444`，应用为 `<服务名>.speedtest.xuccat.dpdns.org:444`。持久分流位于
 `/etc/ShellCrash/yamls/rules.yaml`，最前面保留以下规则：
 
 ```yaml
-- DOMAIN-SUFFIX,speedtest.xuchengcat.cn,DIRECT
+- DOMAIN-SUFFIX,xuccat.dpdns.org,DIRECT
 - DOMAIN-SUFFIX,xuchengcat.cn,DIRECT
 ```
 
@@ -271,3 +271,5 @@ python3 -m unittest discover -s /mnt/SDD128G/vpnupdate -p 'test_*.py' -v
 回滚时先恢复本次备份的 Python 脚本、rules.yaml、配套 systemd unit，再执行
 `systemctl daemon-reload` 并校验/恢复 ShellCrash；旧 unit 的 flock 与新 Python 锁
 不能混用。备份位于本次迁移工作目录 `backup/`，其中含私密配置，勿公开。
+
+2026-11-20: Homepage uses `https://xuccat.dpdns.org:444/`; apps use `<service>.speedtest.xuccat.dpdns.org:444`. Original `xuchengcat.cn` aliases remain during observation. Both suffixes use local DNS forwarding and DIRECT routing.

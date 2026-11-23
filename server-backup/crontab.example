@@ -1,0 +1,4 @@
+# Install in root crontab; server timezone: Asia/Shanghai.
+# Both jobs share a lock and run sequentially when scheduled together.
+0 1 * * 0 /mnt/SDD128G/server-backup/backup.sh --profile system > /var/log/backup-system.log 2>&1
+0 1 1 * * /mnt/SDD128G/server-backup/backup.sh --profile media > /var/log/backup-media.log 2>&1

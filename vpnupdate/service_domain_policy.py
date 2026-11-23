@@ -12,7 +12,7 @@ import time
 
 import yaml
 
-SUFFIX = 'speedtest.xuchengcat.cn'
+SUFFIX = 'xuccat.dpdns.org'
 RULES = [f'DOMAIN-SUFFIX,{SUFFIX},DIRECT', 'DOMAIN-SUFFIX,xuchengcat.cn,DIRECT']
 BASE = Path('/etc/ShellCrash')
 RUNTIME = Path('/tmp/ShellCrash/config.yaml')
@@ -39,7 +39,7 @@ def maintenance_lock(timeout: float = 300):
 
 
 def merge_rules(rules: list) -> list:
-    return RULES + [rule for rule in rules if rule not in RULES]
+    return RULES + [rule for rule in rules if rule not in RULES and rule != 'DOMAIN-SUFFIX,speedtest.xuchengcat.cn,DIRECT']
 
 
 def matches(pattern: str, domain: str) -> bool:
@@ -55,11 +55,11 @@ def verify(runtime: dict) -> None:
         raise RuntimeError('Service-domain DIRECT rules missing or overridden; repair persistent rules.yaml')
     dns = runtime.get('dns', {})
     policies = dns.get('nameserver-policy', {})
-    if policies.get('+.xuchengcat.cn') != '127.0.0.1:53':
+    if any(policies.get(key) != '127.0.0.1:53' for key in ('+.xuchengcat.cn', '+.xuccat.dpdns.org')):
         raise RuntimeError('Existing service-domain local DNS forwarding policy changed')
     if dns.get('fake-ip-filter-mode', 'blacklist') != 'whitelist':
         raise RuntimeError('Service-domain verification expects the existing fake-IP whitelist mode')
-    samples = [SUFFIX, 'jellyfin.' + SUFFIX, 'home.' + SUFFIX]
+    samples = [SUFFIX, 'jellyfin.speedtest.' + SUFFIX, 'xuchengcat.cn', 'jellyfin.xuchengcat.cn']
     for pattern in dns.get('fake-ip-filter', []):
         if isinstance(pattern, str) and any(matches(pattern, host) for host in samples):
             raise RuntimeError('Service domains unexpectedly included in the fake-IP whitelist')
@@ -95,6 +95,8 @@ def install() -> None:
     rules = yaml.safe_load(original) or []
     merged = merge_rules(rules)
     runtime = yaml.safe_load(RUNTIME.read_text())
+    overrides = yaml.safe_load((BASE / 'yamls/user.yaml').read_text()) or {}
+    runtime.setdefault('dns', {}).update(overrides.get('dns', {}))
     runtime['rules'] = merge_rules(runtime.get('rules', []))
     with tempfile.TemporaryDirectory(prefix='service-domain-install-') as directory:
         validate(runtime, Path(directory))

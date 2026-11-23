@@ -23,6 +23,30 @@ if [[ -f "$CONFIG_FILE" ]]; then
     source "$CONFIG_FILE"
 fi
 
+BACKUP_PROFILE=all
+CHECK_ONLY=0
+while (( $# )); do
+    case "$1" in
+        --check) CHECK_ONLY=1; shift ;;
+        --profile)
+            [[ $# -ge 2 ]] || { printf '缺少 --profile 参数\n' >&2; exit 2; }
+            BACKUP_PROFILE=$2; shift 2 ;;
+        *) printf '用法：%s [--check] [--profile system|media|all]\n' "$0" >&2; exit 2 ;;
+    esac
+done
+case "$BACKUP_PROFILE" in
+    system|media|all) ;;
+    *) printf '未知备份组：%s\n' "$BACKUP_PROFILE" >&2; exit 2 ;;
+esac
+
+# Keep independent retention domains; legacy complete sets stay at the root.
+BACKUP_BASE=$BACKUP_ROOT
+BACKUP_ROOT="$BACKUP_BASE/$BACKUP_PROFILE"
+KEEP_GENERATIONS=${KEEP_GENERATIONS:-3}
+case "$BACKUP_PROFILE" in
+    system) KEEP_GENERATIONS=${SYSTEM_KEEP_GENERATIONS:-$KEEP_GENERATIONS} ;;
+    media) KEEP_GENERATIONS=${MEDIA_KEEP_GENERATIONS:-$KEEP_GENERATIONS} ;;
+esac
 HOST_SHORT=$(hostname -s)
 SAFE_HOST=${HOST_SHORT//[^a-zA-Z0-9_.-]/_}
 BACKUP_ID=$(date +"%Y%m%d-%H%M%S")
@@ -30,19 +54,6 @@ SET_NAME="backupset-${SAFE_HOST}-${BACKUP_ID}"
 STAGING_DIR="$BACKUP_ROOT/.partial-${SAFE_HOST}-${BACKUP_ID}"
 FINAL_DIR="$BACKUP_ROOT/$SET_NAME"
 BACKUP_STARTED=0
-CHECK_ONLY=0
-
-case "${1:-}" in
-    --check)
-        CHECK_ONLY=1
-        ;;
-    "")
-        ;;
-    *)
-        printf '用法：%s [--check]\n' "$0" >&2
-        exit 2
-        ;;
-esac
 
 log() {
     printf '%s %s\n' "$(date --iso-8601=seconds)" "$*"
@@ -62,7 +73,7 @@ on_error() {
     trap - ERR INT TERM
     if (( BACKUP_STARTED )); then
         log "备份失败：退出码=$rc，行=$line；旧备份未清理，临时目录保留：$STAGING_DIR" >&2
-        notify_bark "ServerBackupFailed" "${SAFE_HOST}-${BACKUP_ID}-exit-${rc}" || true
+        notify_bark "ServerBackupFailed" "${SAFE_HOST}-${BACKUP_PROFILE}-${BACKUP_ID}-exit-${rc}" || true
     else
         log "备份在前置检查阶段失败：退出码=$rc，行=$line；尚未写入备份数据" >&2
     fi
@@ -71,7 +82,7 @@ on_error() {
 on_signal() {
     if (( BACKUP_STARTED )); then
         log "备份被信号中断；旧备份未清理，临时目录保留：$STAGING_DIR" >&2
-        notify_bark "ServerBackupFailed" "${SAFE_HOST}-${BACKUP_ID}-interrupted" || true
+        notify_bark "ServerBackupFailed" "${SAFE_HOST}-${BACKUP_PROFILE}-${BACKUP_ID}-interrupted" || true
     else
         log "备份在前置检查阶段被中断；尚未写入备份数据" >&2
     fi
@@ -366,9 +377,12 @@ main() {
     }
 
     for command in tar gzip sha256sum findmnt lsblk blkid sfdisk dpkg-query \
-        dpkg apt-mark sync curl; do
+        dpkg apt-mark sync curl flock; do
         require_command "$command"
     done
+    # Serialize monthly and weekly jobs, including days when both are due.
+    exec 9>/run/lock/server-backup.lock
+    flock 9
     validate_configuration
     [[ -r "$EXCLUDE_FILE" ]] || {
         log "排除文件不存在或不可读：$EXCLUDE_FILE" >&2
@@ -376,7 +390,9 @@ main() {
     }
 
     require_exact_mount "$BACKUP_MOUNT" "$BACKUP_MOUNT_UUID"
-    require_exact_mount "$MEDIA_MOUNT" "$MEDIA_MOUNT_UUID"
+    if [[ "$BACKUP_PROFILE" != system ]]; then
+        require_exact_mount "$MEDIA_MOUNT" "$MEDIA_MOUNT_UUID"
+    fi
     mkdir -p "$BACKUP_ROOT"
     require_path_on_mount "$BACKUP_ROOT" "$BACKUP_MOUNT" "$BACKUP_MOUNT_UUID"
     check_free_space
@@ -389,15 +405,20 @@ main() {
     BACKUP_STARTED=1
 
     log "/mnt/SDD128G 当前位于 $(findmnt -rn -o SOURCE -T /mnt/SDD128G)，挂载目标为 $(findmnt -rn -o TARGET -T /mnt/SDD128G)"
+    log "备份组：$BACKUP_PROFILE；保留 $KEEP_GENERATIONS 代"
     collect_metadata
-    create_archive "/" "Ubuntubkp-${SAFE_HOST}" "$EXCLUDE_FILE"
-    create_archive "/mnt/HDD14T/Pictures" "Photosbkp-${SAFE_HOST}"
-    create_archive "/mnt/SDD128G" "Sdd128bkp-${SAFE_HOST}"
-    create_archive "/mnt/HDD14T/wechat" "wechat-${SAFE_HOST}"
+    if [[ "$BACKUP_PROFILE" != media ]]; then
+        create_archive "/" "Ubuntubkp-${SAFE_HOST}" "$EXCLUDE_FILE"
+        create_archive "/mnt/SDD128G" "Sdd128bkp-${SAFE_HOST}"
+    fi
+    if [[ "$BACKUP_PROFILE" != system ]]; then
+        create_archive "/mnt/HDD14T/Pictures" "Photosbkp-${SAFE_HOST}"
+        create_archive "/mnt/HDD14T/wechat" "wechat-${SAFE_HOST}"
+    fi
     write_and_verify_checksums
 
-    printf 'backup_id=%s\ncompleted_at=%s\n' \
-        "$BACKUP_ID" "$(date --iso-8601=seconds)" >"$STAGING_DIR/COMPLETE"
+    printf 'backup_id=%s\nprofile=%s\ncompleted_at=%s\n' \
+        "$BACKUP_ID" "$BACKUP_PROFILE" "$(date --iso-8601=seconds)" >"$STAGING_DIR/COMPLETE"
     sync -f "$STAGING_DIR/COMPLETE"
     sync -f "$STAGING_DIR"
     mv -- "$STAGING_DIR" "$FINAL_DIR"
@@ -405,7 +426,7 @@ main() {
     publish_restore_document
     prune_old_backups
     log "完整备份集发布成功：$FINAL_DIR"
-    notify_bark "ServerBackupFinished" "$SET_NAME" || \
+    notify_bark "ServerBackupFinished" "${BACKUP_PROFILE}-${SET_NAME}" || \
         log "警告：备份成功，但 Bark 通知失败" >&2
 }
 

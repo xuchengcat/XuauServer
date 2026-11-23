@@ -1,63 +1,53 @@
 # 服务器备份
 
-本目录集中管理 Ubuntu 系统及服务数据的备份文件。
+由 root crontab 定时运行 `backup.sh`，每次创建完整 tar.gz 归档。时区为服务器 Asia/Shanghai。
 
-## 文件
+## 分组与周期
 
-- `backup.sh`：由 root 定时执行的备份脚本。
-- `exclude-root.txt`：Ubuntu 根文件系统归档的排除规则。
-- `backup.conf.example`：可选配置模板。
-- `RESTORE.md`：主硬盘故障后的恢复步骤；每次成功备份也会复制到 HDD6T。
+| 组 | 来源 | 定时 | 存储目录 | 保留 |
+|---|---|---|---|---|
+| system | Ubuntu `/`、`/mnt/SDD128G` | 每周日 01:00 | `/mnt/HDD6T/commonbkp/system/` | 最近 3 份成功备份 |
+| media | `/mnt/HDD14T/Pictures`、`/mnt/HDD14T/wechat` | 每月 1 日 01:00 | `/mnt/HDD6T/commonbkp/media/` | 最近 3 份成功备份 |
+| all | 上述四项 | 仅手动 | `/mnt/HDD6T/commonbkp/all/` | 最近 3 份成功备份 |
 
-## 备份位置
+备份集目录为 `backupset-<主机名>-<年月日>-<时分秒>/`。2026-11-23 之前的完整备份集保留在 commonbkp 根目录，不参与分组清理。
 
-完整备份集位于：
+## 文件与配置
 
-```text
-/mnt/HDD6T/commonbkp/backupset-<主机名>-<年月日>-<时分秒>/
-```
+- `backup.sh`：备份、校验、发布与清理脚本。
+- `backup.conf`：实际配置，含通知凭据，不应提交到 Git。
+- `backup.conf.example`：配置模板。
+- `exclude-root.txt`：系统归档排除规则。
+- `RESTORE.md`：恢复说明，每组成功备份后也发布到该组目录。
+- root crontab：配置周期，`sudo crontab -e` 修改；`crontab.example` 保存当前两条计划任务。
+- `/var/log/backup-system.log`、`/var/log/backup-media.log`：两组独立日志，每次覆盖上次记录。
+- `/var/log/backup.log`：旧调度的历史日志。
 
-每个备份集包含四个压缩包、系统恢复信息、`SHA256SUMS` 和完成标记。创建过程中使用同一文件系统内的 `.partial-*` 目录，只有全部压缩包通过 gzip 和 SHA-256 校验后才原子发布。
+`SYSTEM_KEEP_GENERATIONS`、`MEDIA_KEEP_GENERATIONS` 可分别修改保留份数，未配置时使用 `KEEP_GENERATIONS`，默认 3。
 
-`/mnt/HDD6T/commonbkp/RESTORE.md` 始终保存最近成功版本的恢复文档。
-
-## 配置
-
-脚本内置当前机器的挂载点和 UUID。需要修改时：
-
-```bash
-cd /mnt/SDD128G/server-backup
-cp backup.conf.example backup.conf
-chmod 600 backup.conf
-```
-
-不要把包含 Bark token 的 `backup.conf` 提交到 Git。
-
-## 手动运行
-
-只执行挂载、UUID、权限、依赖和空间检查，不创建备份：
+## 手动检查及备份
 
 ```bash
-sudo /mnt/SDD128G/server-backup/backup.sh --check
+sudo /mnt/SDD128G/server-backup/backup.sh --profile system --check
+sudo /mnt/SDD128G/server-backup/backup.sh --profile media --check
+sudo /mnt/SDD128G/server-backup/backup.sh --profile system
+sudo /mnt/SDD128G/server-backup/backup.sh --profile media
 ```
 
-完整备份数据量较大，应在业务低峰执行：
+无 `--profile` 参数等同 `--profile all`，仍备份四项，但写入 all 子目录。
 
-```bash
-sudo /mnt/SDD128G/server-backup/backup.sh
-```
+## 完整性与保留策略
 
-脚本退出码为 0 才表示完整成功。失败的 `.partial-*` 会保留用于排查，但不会触发旧备份清理。
+执行前检查目标挂载点、UUID、依赖和空间。system 不依赖 HDD14T 挂载；media/all 额外检查 HDD14T。空间要求为至少 100 GiB，或同组最新完整备份大小的 1.2 倍，取较大值。
 
-归档运行中的目录时，如果仅有目录内容变化导致 `tar` 返回 1，脚本会打印警告并继续校验归档。普通文件变化和其他 `tar` 错误仍会导致备份失败。目录中的新增文件可能没有进入本次归档，请留意警告中的路径。
+所有组共用 `/run/lock/server-backup.lock` 互斥锁；同日触发时排队，避免并行争抢磁盘。每组独立创建 `.partial-*`，保留数字 UID/GID、权限、ACL 和扩展属性。归档通过 gzip 和 SHA-256 校验后，写入含组名的 `COMPLETE` 标记并原子发布，随后仅清理本组旧备份。
 
-## 保留规则
+失败不会清理旧备份；超过 7 天的失败目录只会在本组下一次成功后清理。成功和失败均支持 Bark 通知。退出码 0 表示成功。
 
-- 保留最近 3 个完整的新格式备份集。
-- 新备份完整发布前绝不清理旧备份。
-- 原有顶层 `*.tgz` 归档会一直保留到至少产生 3 个新格式完整备份集。
-- 超过 7 天的失败 `.partial-*` 只会在一次新备份成功后清理。
+每份备份保存 system-metadata，包含分区、挂载、软件包和 Docker 清单。恢复时选择正确分组，先校验 SHA256SUMS，再解压需要的归档。
 
-## 一致性边界
+## 限制
 
-脚本按文件读取正在运行的 Docker 服务数据。gzip 和 SHA-256 可以确认归档没有传输或存储损坏，但不能保证正在写入的 SQLite、MariaDB 等数据库具备事务一致性。关键数据库应另行增加应用级导出、容器暂停或文件系统快照。
+这是文件级在线备份，未统一暂停容器或导出数据库。gzip/SHA-256 验证归档完整性，不能保证活跃数据库的事务一致性。仅目录变化造成的 tar 状态 1 会警告并继续；普通文件变化及其他错误仍失败。
+
+影音、Nextcloud 外置数据、Frigate 录像以及 `/mnt/temp` 不在本方案范围内。根文件系统排除 `/mnt` 等路径，具体见 exclude-root.txt。

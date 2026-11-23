@@ -71,7 +71,7 @@ services:
       TZ: Asia/Shanghai
       HTTP_PROXY: ${PROXY_URL}
       HTTPS_PROXY: ${PROXY_URL}
-      NO_PROXY: localhost,127.0.0.1,172.18.0.0/16,192.168.0.0/16,192.168.2.1,.xuchengcat.cn
+      NO_PROXY: localhost,127.0.0.1,172.18.0.0/16,192.168.0.0/16,192.168.2.1,.xuchengcat.cn,.xuccat.dpdns.org
     volumes:
       - /mnt/SDD128G/kavita/config:/kavita/config
       - /mnt/HDD14T/Media_Data_HDD/Manga:/manga:ro
@@ -166,10 +166,10 @@ services:
     environment:
       OVERWRITEPROTOCOL: 'https'
       OVERWRITECONDADDR: ''
-      OVERWRITEHOST: 'nextcloud.speedtest.xuchengcat.cn:444'
-      OVERWRITECLIURL: 'https://nextcloud.speedtest.xuchengcat.cn:444'
+      OVERWRITEHOST: 'nextcloud.speedtest.xuccat.dpdns.org:444'
+      OVERWRITECLIURL: 'https://nextcloud.speedtest.xuccat.dpdns.org:444'
       TRUSTED_PROXIES: '172.16.0.0/12'
-      TRUSTED_DOMAINS: 'nextcloud.xuchengcat.cn nextcloud.speedtest.xuchengcat.cn'
+      TRUSTED_DOMAINS: 'nextcloud.xuchengcat.cn nextcloud.speedtest.xuccat.dpdns.org'
     cpus: 1
     mem_limit: 4g
 
@@ -239,7 +239,7 @@ services:
       HTTPS_PROXY: ${PROXY_URL}
       # NO_PROXY 需使用主机名/域名，不能依赖 CIDR 匹配域名（Node.js 不支持）
       # .xuchengcat.cn 覆盖 nginx-proxy-manager 代理的所有内网域名，避免走代理返回 502
-      NO_PROXY: localhost,127.0.0.1,host.docker.internal,172.18.0.0/16,192.168.0.0/16,192.168.2.1,moviepilot,.xuchengcat.cn
+      NO_PROXY: localhost,127.0.0.1,host.docker.internal,172.18.0.0/16,192.168.0.0/16,192.168.2.1,moviepilot,.xuchengcat.cn,.xuccat.dpdns.org
       # Nextcloud WebDAV 凭证，供 skill 调用 API 写入笔记
       # WebDAV 地址：https://nextcloud.xuchengcat.cn:444/remote.php/dav/files/YOUR_USER/
       NEXTCLOUD_URL: https://nextcloud.xuchengcat.cn:444
@@ -389,7 +389,7 @@ services:
       TORRENT_TAG: MOVIEPILOT
       HTTP_PROXY: ${PROXY_URL}
       HTTPS_PROXY: ${PROXY_URL}
-      NO_PROXY: localhost,127.0.0.1,172.18.0.0/16,192.168.0.0/16,192.168.2.1,moviepilot,prowlarr,jellyfin,host.docker.internal,.xuchengcat.cn
+      NO_PROXY: localhost,127.0.0.1,172.18.0.0/16,192.168.0.0/16,192.168.2.1,moviepilot,prowlarr,jellyfin,host.docker.internal,.xuchengcat.cn,.xuccat.dpdns.org
     volumes:
       - /mnt/SDD128G/moviepilot/config:/config
       - /mnt/SDD128G/moviepilot/core:/moviepilot/.cloakbrowser
@@ -632,7 +632,7 @@ services:
       - path: ./homepage/secrets.env
         format: raw
     environment:
-      HOMEPAGE_ALLOWED_HOSTS: xuchengcat.cn,home.speedtest.xuchengcat.cn,home.speedtest.xuchengcat.cn:444,172.0.17:3000,192.168.2.1:3000
+      HOMEPAGE_ALLOWED_HOSTS: xuchengcat.cn,xuccat.dpdns.org,xuccat.dpdns.org:444,172.0.17:3000,192.168.2.1:3000
     restart: unless-stopped
     cpus: 1
     mem_limit: 4g
@@ -684,6 +684,7 @@ services:
       - /mnt/SDD128G/nginx_proxy_manager/letsencrypt:/etc/letsencrypt
       # Preserve :444 in the upstream Host header only for ESPHome WebSockets.
       - /mnt/SDD128G/nginx_proxy_manager/proxy.conf:/etc/nginx/conf.d/include/proxy.conf
+      - /mnt/SDD128G/nginx_proxy_manager/dns-plugins.json:/app/certbot/dns-plugins.json:ro
     healthcheck:
       test: ["CMD", "/usr/bin/check-health"]
       interval: 10s

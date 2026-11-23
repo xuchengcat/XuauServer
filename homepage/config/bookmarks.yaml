@@ -20,17 +20,21 @@
         #description: 咖啡
 
 - Management:
+  - DigitalPlat:
+    - abbr: DP
+      href: https://dashboard.digitalplat.org/domains/xuccat.dpdns.org?tab=renew
+      description: xuccat.dpdns.org 域名续期
   - mojievpn:
     - icon: /icons/mojie.png
       href: https://mojie.me/#/dashboard
       description: VPN
   - Excahange:
     - abbr: EX
-      href: https://exchange.speedtest.xuchengcat.cn:444
+      href: https://exchange.speedtest.xuccat.dpdns.org:444
       description: 交换机
   - UnWifi:
     - abbr: WF
-      href: https://unwifi.speedtest.xuchengcat.cn:444
+      href: https://unwifi.speedtest.xuccat.dpdns.org:444
       description: Wi-Fi 副路由管理
   - ZeroTier:
     - icon: /icons/zerotier.png
