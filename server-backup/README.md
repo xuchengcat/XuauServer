@@ -42,12 +42,16 @@ sudo /mnt/SDD128G/server-backup/backup.sh --profile media
 
 所有组共用 `/run/lock/server-backup.lock` 互斥锁；同日触发时排队，避免并行争抢磁盘。每组独立创建 `.partial-*`，保留数字 UID/GID、权限、ACL 和扩展属性。归档通过 gzip 和 SHA-256 校验后，写入含组名的 `COMPLETE` 标记并原子发布，随后仅清理本组旧备份。
 
-失败不会清理旧备份；超过 7 天的失败目录只会在本组下一次成功后清理。成功和失败均支持 Bark 通知。退出码 0 表示成功。
+失败不会清理旧备份；超过 7 天的失败目录只会在本组下一次成功后清理。成功和失败均支持 Bark 通知。使用 backup.conf 中的设备标识，JSON POST 到 `/push`；连接超时 10 秒、单次最长 120 秒，并对临时故障最多重试 2 次，检查响应 code=200。退出码 0 表示成功。
 
 每份备份保存 system-metadata，包含分区、挂载、软件包和 Docker 清单。恢复时选择正确分组，先校验 SHA256SUMS，再解压需要的归档。
 
 ## 限制
 
-这是文件级在线备份，未统一暂停容器或导出数据库。gzip/SHA-256 验证归档完整性，不能保证活跃数据库的事务一致性。仅目录变化造成的 tar 状态 1 会警告并继续；普通文件变化及其他错误仍失败。
+更新 backup.sh 时必须写入同目录临时文件，先用 bash -n 检查，再通过 mv 原子替换；不能原地改写正在运行的脚本。入口在 main 返回后显式退出，避免 Bash 继续读取更新后的文件尾部。已发布完整备份后的清理错误单独通知为 ServerBackupPostprocessFailed，不再声称临时目录仍存在。
+
+失败通知包含阶段（例如 frigate-snapshot、services-archive、checksums）、退出码和脚本行号，便于结合对应组的日志定位；通知不会附带配置凭据或原始命令。
+
+这是文件级在线备份，未统一暂停容器。Frigate 的 frigate.db 使用 SQLite 在线 backup API 创建一致性快照，通过 quick_check 后按原路径写入归档；原库及其 WAL/SHM/journal 不直接打包。快照失败或超过 30 分钟则备份失败，不发布不完整备份。Chrome 的 .cache 临时缓存不备份。其他活跃数据库仍有事务一致性风险；gzip/SHA-256 只验证归档完整性。仅目录变化造成的 tar 状态 1 会警告并继续；普通文件变化及其他错误仍失败。
 
 影音、Nextcloud 外置数据、Frigate 录像以及 `/mnt/temp` 不在本方案范围内。根文件系统排除 `/mnt` 等路径，具体见 exclude-root.txt。

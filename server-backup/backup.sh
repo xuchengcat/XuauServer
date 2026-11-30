@@ -54,6 +54,9 @@ SET_NAME="backupset-${SAFE_HOST}-${BACKUP_ID}"
 STAGING_DIR="$BACKUP_ROOT/.partial-${SAFE_HOST}-${BACKUP_ID}"
 FINAL_DIR="$BACKUP_ROOT/$SET_NAME"
 BACKUP_STARTED=0
+BACKUP_PUBLISHED=0
+BACKUP_PHASE=preflight
+SNAPSHOT_ROOT=""
 
 log() {
     printf '%s %s\n' "$(date --iso-8601=seconds)" "$*"
@@ -63,17 +66,25 @@ notify_bark() {
     local title=$1
     local body=$2
     [[ -n "$BARK_SERVER" && -n "$BARK_TOKEN" ]] || return 0
-    curl --fail --silent --show-error --max-time 20 \
-        "https://${BARK_SERVER}/${BARK_TOKEN}/${title}/${body}?group=Server" >/dev/null
+    local response
+    response=$(printf '%s\0' "$BARK_TOKEN" "$title" "$body" |
+        python3 -c 'import sys,json; key,title,body,_=sys.stdin.buffer.read().decode().split("\0"); print(json.dumps({"device_key":key,"title":title,"body":body,"group":"Server"}))' |
+        curl --fail --silent --show-error --connect-timeout 10 --max-time 120 \
+            --retry 2 --retry-delay 5 --retry-max-time 360 \
+            --json @- "https://${BARK_SERVER}/push") || return 1
+    printf '%s' "$response" | python3 -c 'import sys,json; data=json.load(sys.stdin); code=data.get("code"); sys.exit(0 if code==200 else "Bark returned code %s" % code)'
 }
 
 on_error() {
     local rc=$?
     local line=${BASH_LINENO[0]:-unknown}
     trap - ERR INT TERM
-    if (( BACKUP_STARTED )); then
-        log "备份失败：退出码=$rc，行=$line；旧备份未清理，临时目录保留：$STAGING_DIR" >&2
-        notify_bark "ServerBackupFailed" "${SAFE_HOST}-${BACKUP_PROFILE}-${BACKUP_ID}-exit-${rc}" || true
+    if (( BACKUP_PUBLISHED )); then
+        log "备份已发布，但收尾失败：阶段=$BACKUP_PHASE，退出码=$rc，行=$line；完整备份保留：$FINAL_DIR" >&2
+        notify_bark "ServerBackupPostprocessFailed" "${SAFE_HOST}-${BACKUP_PROFILE}-${BACKUP_ID}; backup published; phase=${BACKUP_PHASE}; exit=${rc}; line=${line}" || true
+    elif (( BACKUP_STARTED )); then
+        log "备份失败：阶段=$BACKUP_PHASE，退出码=$rc，行=$line；旧备份未清理，临时目录保留：$STAGING_DIR" >&2
+        notify_bark "ServerBackupFailed" "${SAFE_HOST}-${BACKUP_PROFILE}-${BACKUP_ID}; phase=${BACKUP_PHASE}; exit=${rc}; line=${line}" || true
     else
         log "备份在前置检查阶段失败：退出码=$rc，行=$line；尚未写入备份数据" >&2
     fi
@@ -82,7 +93,7 @@ on_error() {
 on_signal() {
     if (( BACKUP_STARTED )); then
         log "备份被信号中断；旧备份未清理，临时目录保留：$STAGING_DIR" >&2
-        notify_bark "ServerBackupFailed" "${SAFE_HOST}-${BACKUP_PROFILE}-${BACKUP_ID}-interrupted" || true
+        notify_bark "ServerBackupFailed" "${SAFE_HOST}-${BACKUP_PROFILE}-${BACKUP_ID}; phase=${BACKUP_PHASE}; interrupted" || true
     else
         log "备份在前置检查阶段被中断；尚未写入备份数据" >&2
     fi
@@ -286,6 +297,46 @@ tar_changed_directories_only() {
     (( changed ))
 }
 
+snapshot_frigate_database() {
+    local source=/mnt/SDD128G/frigate/frigate.db
+    [[ -f "$source" ]] || return 0
+    SNAPSHOT_ROOT="$STAGING_DIR/.sqlite-snapshots"
+    local target="$SNAPSHOT_ROOT/${source#/}"
+    mkdir -p -- "$(dirname -- "$target")"
+    log "开始创建 Frigate SQLite 在线一致性快照"
+    python3 - "$source" "$target" <<'PY'
+import os
+from pathlib import Path
+import sqlite3
+import shutil
+import sys
+import time
+
+source, target = sys.argv[1:]
+deadline = time.monotonic() + 1800
+
+def progress(status, remaining, total):
+    if time.monotonic() > deadline:
+        raise TimeoutError("Frigate database snapshot exceeded 30 minutes")
+
+with sqlite3.connect(Path(source).as_uri() + "?mode=ro", uri=True, timeout=30) as live:
+    # Pin one WAL read snapshot so continuous Frigate writes cannot restart
+    # the multi-page copy indefinitely. Writers remain online in WAL mode.
+    live.execute("BEGIN")
+    live.execute("SELECT count(*) FROM sqlite_master").fetchone()
+    with sqlite3.connect(target) as snapshot:
+        live.backup(snapshot, pages=4096, progress=progress, sleep=0.1)
+        result = snapshot.execute("PRAGMA quick_check").fetchall()
+        if result != [("ok",)]:
+            raise RuntimeError("Frigate snapshot failed quick_check: %r" % (result,))
+stat = os.stat(source)
+os.chown(target, stat.st_uid, stat.st_gid)
+shutil.copystat(source, target)
+PY
+    sync -f "$target"
+    log "Frigate SQLite 快照及 quick_check 校验通过"
+}
+
 create_archive() {
     local source=$1
     local archive_base=$2
@@ -301,8 +352,24 @@ create_archive() {
     )
 
     [[ -n "$exclude" ]] && args+=(--exclude-from "$exclude")
+    if [[ "$source" == /mnt/SDD128G ]]; then
+        # Transient browser caches are neither required nor stable during backup.
+        args+=(--exclude=/mnt/SDD128G/chrome/config/.cache)
+        if [[ -n "$SNAPSHOT_ROOT" ]]; then
+            args+=(--exclude=/mnt/SDD128G/frigate/frigate.db
+                   --exclude=/mnt/SDD128G/frigate/frigate.db-wal
+                   --exclude=/mnt/SDD128G/frigate/frigate.db-shm
+                   --exclude=/mnt/SDD128G/frigate/frigate.db-journal)
+        fi
+    fi
+    args+=("$source")
+    if [[ "$source" == /mnt/SDD128G && -n "$SNAPSHOT_ROOT" ]]; then
+        # Absolute exclusions above affect the live file only. The snapshot is
+        # stored at the original restore path as a relative archive member.
+        args+=(-C "$SNAPSHOT_ROOT" mnt/SDD128G/frigate/frigate.db)
+    fi
     log "开始归档 $source -> $partial"
-    LC_ALL=C tar "${args[@]}" "$source" 2>"$tar_log" || tar_status=$?
+    LC_ALL=C tar "${args[@]}" 2>"$tar_log" || tar_status=$?
     cat -- "$tar_log" >&2
     if (( tar_status != 0 )); then
         if (( tar_status != 1 )) || ! tar_changed_directories_only "$tar_log"; then
@@ -377,7 +444,7 @@ main() {
     }
 
     for command in tar gzip sha256sum findmnt lsblk blkid sfdisk dpkg-query \
-        dpkg apt-mark sync curl flock; do
+        dpkg apt-mark sync curl flock python3; do
         require_command "$command"
     done
     # Serialize monthly and weekly jobs, including days when both are due.
@@ -406,24 +473,38 @@ main() {
 
     log "/mnt/SDD128G 当前位于 $(findmnt -rn -o SOURCE -T /mnt/SDD128G)，挂载目标为 $(findmnt -rn -o TARGET -T /mnt/SDD128G)"
     log "备份组：$BACKUP_PROFILE；保留 $KEEP_GENERATIONS 代"
+    BACKUP_PHASE=metadata
     collect_metadata
     if [[ "$BACKUP_PROFILE" != media ]]; then
+        BACKUP_PHASE=root-archive
         create_archive "/" "Ubuntubkp-${SAFE_HOST}" "$EXCLUDE_FILE"
+        BACKUP_PHASE=frigate-snapshot
+        snapshot_frigate_database
+        BACKUP_PHASE=services-archive
         create_archive "/mnt/SDD128G" "Sdd128bkp-${SAFE_HOST}"
     fi
     if [[ "$BACKUP_PROFILE" != system ]]; then
+        BACKUP_PHASE=photos-archive
         create_archive "/mnt/HDD14T/Pictures" "Photosbkp-${SAFE_HOST}"
+        BACKUP_PHASE=wechat-archive
         create_archive "/mnt/HDD14T/wechat" "wechat-${SAFE_HOST}"
     fi
+    if [[ -n "$SNAPSHOT_ROOT" ]]; then
+        rm -rf -- "$SNAPSHOT_ROOT"
+    fi
+    BACKUP_PHASE=checksums
     write_and_verify_checksums
 
+    BACKUP_PHASE=publish
     printf 'backup_id=%s\nprofile=%s\ncompleted_at=%s\n' \
         "$BACKUP_ID" "$BACKUP_PROFILE" "$(date --iso-8601=seconds)" >"$STAGING_DIR/COMPLETE"
     sync -f "$STAGING_DIR/COMPLETE"
     sync -f "$STAGING_DIR"
     mv -- "$STAGING_DIR" "$FINAL_DIR"
+    BACKUP_PUBLISHED=1
     sync -f "$BACKUP_ROOT"
     publish_restore_document
+    BACKUP_PHASE=retention
     prune_old_backups
     log "完整备份集发布成功：$FINAL_DIR"
     notify_bark "ServerBackupFinished" "${BACKUP_PROFILE}-${SET_NAME}" || \
@@ -432,4 +513,6 @@ main() {
 
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
     main "$@"
+    # Bash may otherwise resume reading a changed file after main returns.
+    exit "$?"
 fi

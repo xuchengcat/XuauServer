@@ -97,6 +97,7 @@ update-grub
 ## 6. 已知限制
 
 - 分区表和 UEFI NVRAM 启动项不能只靠 tar 自动恢复，需要人工重建。
-- 备份运行时容器未暂停，活跃数据库可能存在事务一致性风险。
+- Frigate 的 frigate.db 已通过 SQLite 在线 backup API 生成一致性快照并按原路径存储，归档不包含原库的 WAL/SHM/journal。恢复到已有目录前，先停止 Frigate 并移走旧数据库及其 WAL/SHM/journal，避免混用新旧数据库文件。
+- 备份运行时容器未暂停，其他活跃数据库仍可能存在事务一致性风险。
 - `/mnt/temp` 上真正的 128G SSD未包含在这些归档中；主盘单独损坏时它应仍然存在。
 - `/var/log`、缓存、Docker overlay2 和虚拟文件系统按设计不备份。
