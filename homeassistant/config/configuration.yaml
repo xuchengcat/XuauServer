@@ -17,8 +17,7 @@ frontend:
     - /hacsfiles/lovelace-card-mod/card-mod.js
   themes: !include_dir_merge_named themes
 
-lovelace:
-  mode: storage
+lovelace: {}
 
 # =============================================================================
 # Text-to-Speech
@@ -40,6 +39,17 @@ scene: !include scenes.yaml
 # =============================================================================
 
 wake_on_lan:
+
+# Keep the original entity ID (switch.xuaugame) and detect power state by IP.
+switch:
+  - platform: wake_on_lan
+    name: "XuauGame"
+    mac: "D8:43:AE:9D:74:D5"
+    host: "192.168.2.2"
+    broadcast_address: "192.168.2.255"
+    broadcast_port: 9
+    turn_off:
+      - action: shell_command.turn_off_connect
 
 # =============================================================================
 # Shell Commands
@@ -109,7 +119,7 @@ template:
   - switch:
       - name: "XuauGame"
         unique_id: xuau_game_wol
-        state: "{{ is_state('device_tracker.xuau_game', 'home') }}"
+        state: "{{ is_state('switch.xuaugame', 'on') }}"
         turn_on:
           - action: wake_on_lan.send_magic_packet
             data:

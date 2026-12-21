@@ -1,0 +1,12 @@
+[Unit]
+Description=Run daily checks at 08:00 Asia Shanghai
+
+[Timer]
+OnCalendar=*-*-* 08:00:00 Asia/Shanghai
+Persistent=true
+AccuracySec=1s
+RandomizedDelaySec=0
+Unit=recurring-actions-daily.service
+
+[Install]
+WantedBy=timers.target

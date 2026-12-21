@@ -1,0 +1,35 @@
+{
+  "timezone": "Asia/Shanghai",
+  "github_user": "xuchengcat",
+  "chat_id": "YOUR_CURRENT_CHAT_ID",
+  "storage": [
+    {
+      "path": "/",
+      "label": "Linux 根目录 /（SSD）",
+      "usage_source": "filesystem",
+      "detail_paths": [
+        "/mnt/SDD128G"
+      ],
+      "alert_growth_gib": 5,
+      "require_mount": true,
+      "top_directory_count": 3,
+      "show_detail_paths": false
+    },
+    {
+      "path": "/mnt/HDD14T",
+      "alert_growth_gib": 50,
+      "require_mount": true
+    },
+    {
+      "path": "/mnt/HDD6T",
+      "alert_growth_gib": 50,
+      "require_mount": true
+    }
+  ],
+  "moviepilot_db": "/mnt/SDD128G/moviepilot/config/user.db",
+  "moviepilot_download_root": "/mnt/HDD14T/Media_Data_HDD",
+  "transmission_rpc": "http://127.0.0.1:9091/transmission/rpc",
+  "im_rewards": {
+    "enabled": true
+  }
+}

@@ -234,3 +234,15 @@ nodered/data/flows.json
 /nginx_proxy_manager/data/database.sqlite.bak.*
 /nginx_proxy_manager/data/domain-migration-*.json
 /transmission/config-failed-*/
+
+# Generated Node-RED discovery/cache files; packages/settings remain tracked.
+/nodered/data/.config.nodes.json
+/nodered/data/node-red-contrib-home-assistant-websocket.json
+
+# Host-local HA secrets and generated Portainer certificates.
+/homeassistant/config/secrets.yaml
+/portainer/config/certs/
+
+# Sunshine deployment probes and test outputs are local run artifacts.
+/sunshine-l4-proxy/deployment-status.json
+/sunshine-l4-proxy/selftest-results.json

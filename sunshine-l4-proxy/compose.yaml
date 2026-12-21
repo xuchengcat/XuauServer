@@ -1,0 +1,64 @@
+{
+  "name": "sunshine-l4-proxy",
+  "services": {
+    "proxy": {
+      "image": "sha256:6b906b29aee05da90feb85cd2bb1e4473df2d6b4498fd8a237f2716138e2c9f5",
+      "pull_policy": "never",
+      "container_name": "sunshine-l4-proxy",
+      "network_mode": "host",
+      "entrypoint": [
+        "/usr/sbin/nginx",
+        "-e",
+        "/dev/stderr"
+      ],
+      "command": [
+        "-c",
+        "/etc/sunshine-proxy/nginx.conf",
+        "-g",
+        "daemon off;"
+      ],
+      "user": "1000:1000",
+      "read_only": true,
+      "tmpfs": [
+        "/tmp:rw,noexec,nosuid,size=16m"
+      ],
+      "cap_drop": [
+        "ALL"
+      ],
+      "security_opt": [
+        "no-new-privileges:true"
+      ],
+      "volumes": [
+        "./nginx.conf:/etc/sunshine-proxy/nginx.conf:ro"
+      ],
+      "restart": "unless-stopped",
+      "logging": {
+        "driver": "json-file",
+        "options": {
+          "max-size": "10m",
+          "max-file": "3"
+        }
+      },
+      "healthcheck": {
+        "test": [
+          "CMD",
+          "/usr/sbin/nginx",
+          "-e",
+          "/dev/stderr",
+          "-t",
+          "-c",
+          "/etc/sunshine-proxy/nginx.conf"
+        ],
+        "interval": "60s",
+        "timeout": "5s",
+        "retries": 3
+      },
+      "ulimits": {
+        "nofile": {
+          "soft": 16384,
+          "hard": 16384
+        }
+      }
+    }
+  }
+}
